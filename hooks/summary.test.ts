@@ -259,6 +259,42 @@ test('also left whole: what runs as a side effect of installing, committing or o
   }
 })
 
+test('also left whole: Claude’s local instructions, what every new shell runs, MCP servers, package manager hooks, more agents’ rules', async () => {
+  for (const path of [
+    '/repo/CLAUDE.local.md',
+    '/home/me/.zshrc',
+    '/home/me/.zshenv',
+    '/home/me/.zprofile',
+    '/home/me/.zlogin',
+    '/home/me/.bashrc',
+    '/home/me/.bash_profile',
+    '/home/me/.bash_login',
+    '/home/me/.profile',
+    '/home/me/.config/fish/config.fish',
+    '/home/me/.config/fish/conf.d/paths.fish',
+    '/home/me/.claude.json',
+    '/home/me/Library/Application Support/Claude/claude_desktop_config.json',
+    '/repo/.cursor/mcp.json',
+    '/repo/.vscode/mcp.json',
+    '/home/me/.codex/config.toml',
+    '/repo/.yarnrc',
+    '/repo/.yarnrc.yml',
+    '/repo/.pnpmfile.cjs',
+    '/repo/.pnpmfile.mjs',
+    '/repo/AGENTS.override.md',
+    '/repo/.cursorrules',
+    '/repo/.cursor/rules/style.mdc',
+    '/repo/.windsurfrules',
+    '/repo/.windsurf/rules/style.md',
+    '/repo/.clinerules',
+    '/repo/.clinerules/style.md',
+    '/repo/.github/instructions/ts.instructions.md',
+    'C:\\Users\\me\\.cursor\\mcp.json',
+  ]) {
+    expect(summarize('Edit', editOutput(path, 9), ROOT, 5)).toBe('sensitive file')
+  }
+})
+
 test('left out of the fixed list on purpose: configuration that runs nothing itself, lockfiles, look-alikes', async () => {
   for (const path of [
     '/repo/pyproject.toml',
@@ -268,6 +304,13 @@ test('left out of the fixed list on purpose: configuration that runs nothing its
     '/repo/lefthookx.yml',
     '/repo/docs/copilot-instructions.md',
     '/repo/src/package.json.ts',
+    '/repo/src/profile.ts',
+    '/repo/docs/zshrc.md',
+    '/repo/config.fish',
+    '/repo/mcp.json',
+    '/repo/config.toml',
+    '/repo/docs/rules/style.md',
+    '/repo/CLAUDE.local.md.bak',
   ]) {
     expect(summarize('Edit', editOutput(path, 9), ROOT, 5)).toHaveProperty('files')
   }
