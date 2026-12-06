@@ -14,6 +14,9 @@ All notable changes to diff-fold. The format follows [Keep a Changelog](https://
   `.pnpmfile.cjs`); and the instructions of more agents (`AGENTS.override.md`, `.github/instructions/`, the rules of
   Cursor, Windsurf and Cline). Until now an edit to any of them was folded into one line.
 - The marketplace entry no longer repeats the plugin description; `plugin.json` is the one place it is kept. The two copies had drifted apart. Claude Code takes the description from `plugin.json` when the entry has none: checked with Claude Code 2.1.327, with a separate config, by adding a marketplace without the entry's description from a local path and reading `claude plugin list --available --json`.
+- `check.sh`, and with it the CI, lints the code with Biome next to `tsc` and Prettier. Its recommended rules found no
+  defect: two style rules are turned off with the reason in `biome.jsonc`, and the one regular expression that matches
+  control characters on purpose says so.
 
 ## [0.2.0] - 2026-10-31
 
