@@ -54,7 +54,10 @@ export const register: Register = (on, options) => {
     if (!(TOOLS as readonly string[]).includes(e.props.tool)) return next(e)
     const isFullscreen = e.viewport?.isFullscreen === true
     const isExpanded = e.props.isExpanded === true
-    const keptBecause = e.props.isErrored ? 'errored' : isExpanded && !isFullscreen ? 'expanded' : !(await read($, isHiding)) ? 'switched off' : undefined
+    let keptBecause: 'errored' | 'expanded' | 'switched off' | undefined
+    if (e.props.isErrored) keptBecause = 'errored'
+    else if (isExpanded && !isFullscreen) keptBecause = 'expanded'
+    else if (!(await read($, isHiding))) keptBecause = 'switched off'
     const root = (await read($, startRoot)) ?? (await $.session.root())
     const result = keptBecause ?? summarize(e.props.tool, e.props.output, root, settings.smallDiffLines, isKept)
     const summary = typeof result === 'string' ? undefined : result
