@@ -4,6 +4,8 @@ All notable changes to diff-fold. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
 ### Changed
 
 - More files count as sensitive and stay in full, each by the rule the list already had: `CLAUDE.local.md`, which Claude
