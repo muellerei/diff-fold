@@ -84,10 +84,15 @@ Left in full:
   - what runs on its own, as a side effect of committing, installing or opening the folder: `.git*` files such as
     `.gitattributes` and `.gitlab-ci.yml`, anything in `.git/`, `.husky/`, `.github/workflows/`, `.github/actions/` and
     `.devcontainer/`, `.pre-commit-config.yaml`, lefthook and mise configuration, `package.json` (its install scripts),
-    `setup.py`, `.vscode/tasks.json`, `.devcontainer.json`, `.mcp.json` and `hooks.json`
-  - what steers Claude or another agent: `settings*.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`,
-    `.github/copilot-instructions.md`, and in `.claude/` the folders `agents`, `commands`, `skills`, `hooks`, `rules` and
-    `output-styles`
+    `setup.py`, `.yarnrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `.vscode/tasks.json`, `.devcontainer.json`
+  - what a new shell runs, Claude's Bash tool included: `.zshrc`, `.zshenv`, `.zprofile`, `.zlogin`, `.bashrc`,
+    `.bash_profile`, `.bash_login`, `.profile`, fish's `config.fish` and anything in its `conf.d/`
+  - MCP servers and hooks: `.mcp.json`, `.claude.json`, `claude_desktop_config.json`, `.cursor/mcp.json`,
+    `.vscode/mcp.json`, `.codex/config.toml` and `hooks.json`
+  - what steers Claude or another agent: `settings*.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`,
+    `AGENTS.override.md`, `GEMINI.md`, `.github/copilot-instructions.md` and anything in `.github/instructions/`,
+    `.cursorrules`, `.windsurfrules`, `.clinerules` and anything in `.cursor/rules/`, `.windsurf/rules/` or `.clinerules/`,
+    and in `.claude/` the folders `agents`, `commands`, `skills`, `hooks`, `rules` and `output-styles`
 
   The rule for the list: a change to the file acts without anyone reading it. Configuration that runs nothing itself, such
   as `pyproject.toml`, and lockfiles are folded.

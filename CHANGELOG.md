@@ -6,6 +6,13 @@ All notable changes to diff-fold. The format follows [Keep a Changelog](https://
 
 ### Changed
 
+- More files count as sensitive and stay in full, each by the rule the list already had: `CLAUDE.local.md`, which Claude
+  reads as instructions like `CLAUDE.md`; what every new shell runs, Claude's Bash tool included (`.zshrc`, `.zshenv`,
+  `.zprofile`, `.zlogin`, `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, fish's `config.fish` and `conf.d/`);
+  MCP servers outside `.mcp.json` (`.claude.json`, `claude_desktop_config.json`, `.cursor/mcp.json`, `.vscode/mcp.json`,
+  `.codex/config.toml`); package manager configuration that runs code on install (`.yarnrc`, `.yarnrc.yml`,
+  `.pnpmfile.cjs`); and the instructions of more agents (`AGENTS.override.md`, `.github/instructions/`, the rules of
+  Cursor, Windsurf and Cline). Until now an edit to any of them was folded into one line.
 - The marketplace entry no longer repeats the plugin description; `plugin.json` is the one place it is kept. The two copies had drifted apart. Claude Code takes the description from `plugin.json` when the entry has none: checked with Claude Code 2.1.327, with a separate config, by adding a marketplace without the entry's description from a local path and reading `claude plugin list --available --json`.
 
 ## [0.2.0] - 2026-10-31
