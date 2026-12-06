@@ -30,23 +30,28 @@ type Shell = { bashEditDiff?: { files?: ShellFile[]; moreFiles?: number; changed
 export const TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'] as const
 
 // Files whose change is shown whole however large it is, because a summary line would hide what a change to them does.
-// A file belongs here when a change to it acts without anyone reading it: it holds a secret (.env files, keys,
-// .npmrc), it runs as a side effect of a routine command (installing: package.json scripts, setup.py; committing:
-// git's own files, pre-commit, lefthook, husky; opening or entering the folder: VS Code tasks, dev containers, mise
-// hooks; CI and MCP servers), or an agent reads it as instructions (settings JSON, CLAUDE.md, AGENTS.md, GEMINI.md,
-// Copilot's instructions). Left out on purpose: configuration that runs nothing itself (pyproject.toml), code that runs
-// only under the command it belongs to (conftest.py, like any test file), and lockfiles. What a project finds delicate
-// beyond that is its own list to keep. Matched on the file name, so a folder named `.env` or a file `settings.ts` is
-// folded as usual.
+// A file belongs here when a change to it acts without anyone reading it: it holds a secret (.env files, keys, .npmrc),
+// it runs as a side effect of a routine command (installing: package.json scripts, setup.py, yarn and pnpm
+// configuration; committing: git's own files, pre-commit, lefthook, husky; opening or entering the folder: VS Code
+// tasks, dev containers, mise hooks; opening a shell, Claude's Bash tool too: .zshrc, .bashrc, .profile and fish's
+// configuration; CI and MCP servers, also those in .claude.json and the configuration of Claude Desktop, Cursor, VS
+// Code and Codex), or an agent reads it as instructions (settings JSON, CLAUDE.md and CLAUDE.local.md, AGENTS.md,
+// GEMINI.md, the rules of Copilot, Cursor, Windsurf and Cline). Left out on purpose: configuration that runs nothing
+// itself (pyproject.toml), code that runs only under the command it belongs to (conftest.py, like any test file), and
+// lockfiles. What a project finds delicate beyond that is its own list to keep. Matched on the file name, so a folder
+// named `.env` or a file `settings.ts` is folded as usual.
 const SENSITIVE_NAME =
-  /^(\.env.*|\.git.*|\.npmrc|\.netrc|\.pypirc|\.mcp\.json|hooks\.json|settings.*\.json|CLAUDE\.md|AGENTS\.md|GEMINI\.md|package\.json|setup\.py|\.pre-commit-config\.ya?ml|\.?lefthook(-local)?\.(ya?ml|toml|jsonc?)|\.?mise(\.local)?\.toml|\.devcontainer\.json|.*\.(pem|key)|id_(rsa|ecdsa|ed25519).*)$/i
+  /^(\.env.*|\.git.*|\.npmrc|\.netrc|\.pypirc|\.mcp\.json|\.claude\.json|claude_desktop_config\.json|hooks\.json|settings.*\.json|CLAUDE(\.local)?\.md|AGENTS(\.override)?\.md|GEMINI\.md|\.(cursor|windsurf|cline)rules|package\.json|setup\.py|\.yarnrc(\.ya?ml)?|\.?pnpmfile\.[cm]?js|\.(zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)|\.pre-commit-config\.ya?ml|\.?lefthook(-local)?\.(ya?ml|toml|jsonc?)|\.?mise(\.local)?\.toml|\.devcontainer\.json|.*\.(pem|key)|id_(rsa|ecdsa|ed25519).*)$/i
 // The same for every file in these folders: git's own and its hooks, CI workflows and actions, SSH, dev containers,
-// and the parts of `.claude` that steer Claude. `.claude/plans`, `.claude/projects` and the like are Claude's own notes
-// and are folded.
-const SENSITIVE_DIR = /(^|\/)(\.git|\.husky|\.ssh|\.devcontainer|\.github\/(workflows|actions)|\.claude\/(agents|commands|skills|hooks|rules|output-styles))\//i
+// what fish runs at start, the rules of Copilot, Cursor, Windsurf and Cline, and the parts of `.claude` that steer
+// Claude. `.claude/plans`, `.claude/projects` and the like are Claude's own notes and are folded.
+const SENSITIVE_DIR =
+  /(^|\/)(\.git|\.husky|\.ssh|\.devcontainer|\.github\/(workflows|actions|instructions)|\.config\/fish\/conf\.d|\.cursor\/rules|\.windsurf\/rules|\.clinerules|\.claude\/(agents|commands|skills|hooks|rules|output-styles))\//i
 // And these files only in their folder: a `tasks.json` elsewhere is no VS Code task, a `copilot-instructions.md`
-// elsewhere steers nothing.
-const SENSITIVE_PATH = /(^|\/)(\.vscode\/tasks\.json|\.github\/copilot-instructions\.md)$/i
+// elsewhere steers nothing, an `mcp.json` or `config.toml` elsewhere starts no server, a `config.fish` elsewhere is no
+// shell's start.
+const SENSITIVE_PATH =
+  /(^|\/)(\.vscode\/(tasks|mcp)\.json|\.cursor\/mcp\.json|\.codex\/config\.toml|\.config\/fish\/config\.fish|\.github\/copilot-instructions\.md)$/i
 
 // Files in which whitespace carries meaning, so a change to it is never called whitespace only: indentation is structure
 // (Python, YAML, CoffeeScript, Haskell, F#, Nim, Elm, Pug, Haml, Slim, Sass, Stylus), a tab is syntax or a separator
