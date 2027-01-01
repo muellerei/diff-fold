@@ -362,7 +362,7 @@ test('Bash: only sensitive files, or a small rest beside them, leave the whole d
   const sensitive = { bashEditDiff: { files: [shellFile('/repo/.env', 9), shellFile('/repo/package.json', 9)], moreFiles: 0 } }
   expect(summarize('Bash', sensitive, ROOT, 5)).toBe('sensitive file')
   const smallRest = { bashEditDiff: { files: [shellFile('/repo/.env', 9), shellFile('/repo/a.ts', 3)], moreFiles: 0 } }
-  expect(summarize('Bash', smallRest, ROOT, 5)).toBe('small or no change')
+  expect(summarize('Bash', smallRest, ROOT, 5)).toBe('sensitive file')
   expect(summarize('Bash', { bashEditDiff: { files: [shellFile('/repo/a.ts', 9)] } }, ROOT, 5)).not.toHaveProperty('fullPaths')
 })
 

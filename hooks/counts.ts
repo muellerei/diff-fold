@@ -1,7 +1,7 @@
 // Lines a change added and removed, counted from what the tools report. Pure: no `$`, no host.
 
 export type Change = { added: number; removed: number }
-export type Hunk = { newStart?: number; lines: readonly string[] }
+export type Hunk = { oldStart?: number; oldLines?: number; newStart?: number; newLines?: number; lines: readonly string[] }
 
 export function countHunks(hunks: readonly Hunk[] = []): Change {
   let added = 0

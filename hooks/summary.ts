@@ -203,7 +203,7 @@ function shellSummary(output: Shell, root: string, isSmall: (change: Change) => 
   const unlisted = [...new Set(output.bashEditDiff?.changedFiles ?? [])].filter((path): path is string => typeof path === 'string' && !listed.has(path))
   const named = unlisted.slice(0, moreFiles)
   lines.push(...named.map(path => ({ verb: 'Changed' as const, where: relativeTo(path, root) })))
-  if (isSmall(sum(lines.flatMap(line => line.change ?? [])))) return 'small or no change'
+  if (isSmall(sum(lines.flatMap(line => line.change ?? [])))) return full.length ? fullBecause : 'small or no change'
   const shown = lines.slice(0, MAX_FILES)
   const rest = { files: shown, more: lines.length - shown.length + moreFiles - named.length }
   return full.length ? { ...rest, fullPaths: full.map(file => file.filePath), fullBecause } : rest
@@ -217,6 +217,32 @@ export function withOnlyFiles(output: unknown, paths: readonly string[]): unknow
   const shell = output as Shell
   const files = (shell.bashEditDiff?.files ?? []).filter(file => paths.includes(file.filePath))
   return { ...output, bashEditDiff: { ...shell.bashEditDiff, files, moreFiles: 0, changedFiles: files.map(file => file.filePath) } }
+}
+
+// One file's diff as `Code` draws it with `format: 'diff'`, and what the line above it says.
+export type Patch = { verb: 'Updated' | 'Created' | 'Deleted'; where: string; change: Change; path: string; source: string }
+
+// `Code` refuses control characters other than tab and newline, and draws 100000 characters in one drawing (the host's
+// type declarations, Claude Code 2.1.358).
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is what this is for
+const UNDRAWABLE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/
+const MAX_DRAWN = 100_000
+
+// The diffs of only these files of a Bash result, for this mod to draw itself when a mod beneath left them out.
+// Undefined when one of them cannot be drawn whole, so the caller falls back to the engine instead of showing a part.
+export function patchesOf(output: unknown, paths: readonly string[], root: string): Patch[] | undefined {
+  const files = ((output as Shell).bashEditDiff?.files ?? []).filter(file => paths.includes(file.filePath))
+  const patches = files.map(file => ({
+    verb: file.created ? ('Created' as const) : file.deleted ? ('Deleted' as const) : ('Updated' as const),
+    where: readable(relativeTo(file.filePath, root)),
+    change: countHunks(file.hunks),
+    path: file.filePath,
+    source: (file.hunks ?? [])
+      .map(hunk => [`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`, ...hunk.lines].join('\n'))
+      .join('\n'),
+  }))
+  const isDrawable = patches.every(patch => patch.source !== '' && !UNDRAWABLE.test(patch.source) && !UNDRAWABLE.test(patch.path))
+  return isDrawable && patches.reduce((length, patch) => length + patch.source.length, 0) <= MAX_DRAWN ? patches : undefined
 }
 
 // A Bash result without the per-file diff, for the engine to draw the command's own output.

@@ -188,8 +188,8 @@ For Bash commands Claude Code's own setting `bashEditDiffEnabled` matters too; s
 - **Reads:** the result Claude Code draws under each Edit, Write, NotebookEdit and Bash call (the paths, the diff and its counts),
   and the project folder when the session starts, so paths stay relative to it.
 - **Writes:** no files. Whether diffs are hidden is kept in the mod's store in Claude Code, so `/diff-fold` holds across
-  sessions; which rows are open lives in the session only. With `--debug-file`, one line per result: the tool and the decision,
-  never a path or text from the result.
+  sessions; which rows are open lives in the session only. With `--debug-file`, one line per result, and a second when another
+  mod left the diff out: the tool and the decision, never a path or text from the result.
 - **Network and processes:** none.
 
 `claude plugin validate .` lists every call the hooks make.
@@ -199,8 +199,15 @@ For Bash commands Claude Code's own setting `bashEditDiffEnabled` matters too; s
 diff-fold draws only the result block under Edit, Write, NotebookEdit and file-changing Bash calls. It leaves tool rows, grouped
 rows and the area above the prompt alone.
 
-A mod that also shortens Write results (shellcast does) meets diff-fold there. Nothing breaks: whichever of the two comes first in
-the chain draws the line you see.
+A mod that also shortens results meets diff-fold there. shellcast does: it draws one line without the diff for a Write, and under the
+fullscreen layout nothing below a shell command. When diff-fold comes first in the chain, no diff it stands for gets lost in such a mod:
+
+- a change to a sensitive file, or one `keepFull` names, is still shown in full
+- **▸ show diff**, ctrl+o on the main screen and `/diff-fold` still open a folded diff
+
+Claude Code then draws the result itself, past the other mod. Only when a Bash command changed such a file among others does
+diff-fold draw that file's diff, and the rest stays folded. A small diff of any other file is left to the other mod, which may
+shorten it. When the other mod comes first and draws the result itself, diff-fold is not asked and can't help.
 
 ## Credits
 

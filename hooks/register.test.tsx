@@ -7,8 +7,13 @@ import { editInPlaces, editOutput, shellFile } from './test-support'
 type On = Parameters<TestBody>[1]
 
 // The host beneath the mod: a root, a store, a command list, and an engine that draws every result as `full diff`,
-// a shell result as its stdout, so a test sees whether the mod drew or left the drawing to the engine.
-function host(on: On, { root = '/repo', stored, storeFails }: { root?: string; stored?: boolean; storeFails?: boolean } = {}) {
+// a shell result as its stdout, so a test sees whether the mod drew or left the drawing to the engine. The engine's
+// element stands next to that text, as it does in what `next` answers. With `isSwallowed` a mod beneath draws instead,
+// the way shellcast does under the fullscreen layout: nothing for a shell command, one line without the diff for a Write.
+function host(
+  on: On,
+  { root = '/repo', stored, storeFails, isSwallowed }: { root?: string; stored?: boolean; storeFails?: boolean; isSwallowed?: boolean } = {},
+) {
   let currentRoot = root
   const logs: { text: string; to: string }[] = []
   on('ui.log', (_, e) => {
@@ -28,9 +33,11 @@ function host(on: On, { root = '/repo', stored, storeFails }: { root?: string; s
   const drawn: unknown[] = []
   on('ui.render', { component: 'ToolResult' }, ($, e) => {
     drawn.push(e.props.output)
+    const { Box, Text } = $.ui.resolve(e)
+    if (isSwallowed) return e.props.tool === 'Bash' ? <Box /> : <Text>Wrote some lines</Text>
     const output = e.props.output as { stdout?: string; bashEditDiff?: unknown }
     const text = e.props.tool === 'Bash' ? `${output.stdout}${output.bashEditDiff ? ' with diff' : ''}` : 'full diff'
-    return h($.ui.resolve(e).Text, {}, text) as RenderElement
+    return h(Box, {}, h(Text, {}, text), { type: 'engine', ref: 0 } as RenderElement) as RenderElement
   })
   return { store, logs, drawn, moveRoot: (to: string) => (currentRoot = to) }
 }
@@ -279,4 +286,94 @@ test('each result of a folding tool leaves one line in the debug log with the de
     'diff-fold: Edit in full, errored (isExpanded=false, fullscreen=true)',
     'diff-fold: Edit in full, switched off (isExpanded=false, fullscreen=false)',
   ])
+})
+
+// What a mod beneath leaves out: a result that has to be seen is then drawn by the engine, past that mod. The host
+// numbers the element, so only its type is compared.
+const ENGINE = { type: 'engine' }
+const written = (filePath: string, lines = 9) => editOutput(filePath, lines, { type: 'update', content: 'x' })
+const shell = (...files: unknown[]) => ({ stdout: 'ok', bashEditDiff: { files, moreFiles: 0 } })
+
+test('a sensitive or keepFull file is drawn by the engine when a mod beneath leaves its diff out', { options: { keepFull: '*.sql' } }, async ($, on) => {
+  const { logs } = host(on, { isSwallowed: true })
+  await start($)
+  for (const [tool, output] of [
+    ['Write', written('/repo/.env')],
+    ['Write', written('/repo/a.sql')],
+    ['Bash', shell(shellFile('/repo/.env', 9))],
+    ['Bash', shell(shellFile('/repo/.env', 9), shellFile('/repo/a.ts', 1))],
+  ] as const) {
+    const ui = await mount($, tool, output, {}, true)
+    expect(await ui.drawn()).toMatchObject(ENGINE)
+    expect(logs.at(-1)?.text).toBe(`diff-fold: ${tool} drawn by the engine, a mod beneath left the diff out`)
+    await ui.unmount()
+  }
+})
+
+test('a sensitive file is drawn by the engine past such a mod while expanded, after a failed command and while switched off, too', async ($, on) => {
+  host(on, { isSwallowed: true })
+  await start($)
+  const expanded = await mount($, 'Write', written('/repo/.env'), { isExpanded: true }, false)
+  expect(await expanded.drawn()).toMatchObject(ENGINE)
+  await expanded.unmount()
+  const failed = await mount($, 'Bash', shell(shellFile('/repo/.env', 9)), { isErrored: true }, true)
+  expect(await failed.drawn()).toMatchObject(ENGINE)
+  await failed.unmount()
+  await toggle($)
+  expect(await (await mount($, 'Write', written('/repo/.env'), {}, true)).drawn()).toMatchObject(ENGINE)
+})
+
+test('each way to open a folded diff reaches it past such a mod: the button, ctrl+o and the command', async ($, on) => {
+  host(on, { isSwallowed: true })
+  await start($)
+  for (const [tool, output] of [
+    ['Write', written('/repo/a.ts')],
+    ['Bash', shell(shellFile('/repo/a.ts', 9))],
+  ] as const) {
+    const ui = await mount($, tool, output, {}, true)
+    expect(await ui.find({ text: /^🔶 Changed a\.ts/ })).toBeDefined()
+    await ui.press({ key: 'diff' })
+    expect(await ui.drawn()).toMatchObject({ children: [{ type: 'Button' }, ENGINE] })
+    await ui.unmount()
+
+    const expanded = await mount($, tool, output, { isExpanded: true }, false)
+    expect(await expanded.drawn()).toMatchObject(ENGINE)
+    await expanded.unmount()
+  }
+  await toggle($)
+  expect(await (await mount($, 'Write', written('/repo/a.ts'), {}, true)).drawn()).toMatchObject(ENGINE)
+})
+
+test('a shell command that changed a sensitive file among others shows its diff past such a mod and still folds the rest', async ($, on) => {
+  const { logs } = host(on, { isSwallowed: true })
+  await start($)
+  const ui = await mount($, 'Bash', shell(shellFile('/repo/.env', 9), shellFile('/repo/a.ts', 9)), {}, true)
+
+  expect(await ui.find({ text: '  ⎿  Updated .env +9' })).toBeDefined()
+  const codes = await ui.findAll({ type: 'Code' })
+  expect(codes.map(code => code.props)).toEqual([{ format: 'diff', path: '/repo/.env', source: '@@ -1,0 +4,9 @@\n' + Array(9).fill('+x').join('\n') }])
+  expect(await ui.find({ text: '🔶 Changed a.ts:4 (+9 −0)' })).toBeDefined()
+  expect(logs.at(-1)?.text).toBe('diff-fold: Bash drawn by this mod, a mod beneath left the diff out')
+})
+
+test('a diff the mod cannot draw itself leaves the whole result to the engine rather than out', async ($, on) => {
+  host(on, { isSwallowed: true })
+  await start($)
+  const hunk = { oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: ['+A=\x1b[2J'] }
+  const ui = await mount($, 'Bash', shell({ filePath: '/repo/.env', hunks: [hunk] }, shellFile('/repo/a.ts', 9)), {}, true)
+  expect(await ui.drawn()).toMatchObject(ENGINE)
+})
+
+test('what diff-fold neither folds nor holds in full stays as the mod beneath draws it', async ($, on) => {
+  host(on, { isSwallowed: true })
+  await start($)
+  const small = await mount($, 'Write', written('/repo/a.ts', 1), {}, true)
+  expect(await texts(small)).toEqual(['Wrote some lines'])
+  await small.unmount()
+  for (const output of [{ stdout: 'ok' }, shell(shellFile('/repo/a.ts', 1))]) {
+    const ui = await mount($, 'Bash', output, {}, true)
+    expect(await ui.drawn()).toMatchObject({ type: 'Box' })
+    expect(await ui.findAll({ type: 'Text' })).toHaveLength(0)
+    await ui.unmount()
+  }
 })

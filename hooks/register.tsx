@@ -7,8 +7,8 @@ import type { Register } from 'claude-code'
 import type { StartRoot } from '../types'
 import { settingsFrom } from './config'
 import { matcherFor } from './paths'
-import { drawSummary } from './draw'
-import { summarize, TOOLS, withOnlyFiles, withoutEditDiff } from './summary'
+import { drawPatches, drawSummary, ENGINE, holdsEngine } from './draw'
+import { patchesOf, summarize, TOOLS, withOnlyFiles, withoutEditDiff } from './summary'
 
 const COMMAND = 'diff-fold'
 const STORE_KEY = 'isHiding'
@@ -59,8 +59,20 @@ export const register: Register = (on, options) => {
     else if (isExpanded && !isFullscreen) keptBecause = 'expanded'
     else if (!(await read($, isHiding))) keptBecause = 'switched off'
     const root = (await read($, startRoot)) ?? (await $.session.root())
-    const result = keptBecause ?? summarize(e.props.tool, e.props.output, root, settings.smallDiffLines, isKept)
+    const judged = summarize(e.props.tool, e.props.output, root, settings.smallDiffLines, isKept)
+    const result = keptBecause ?? judged
     const summary = typeof result === 'string' ? undefined : result
+    // Two kinds of diff must not get lost in a mod beneath: one that has to be seen, and one this mod folds and the
+    // person opened (the button, ctrl+o, `/diff-fold`). A command that failed after changing files counts too. Everything
+    // else is that mod's to shorten.
+    const isOwed = typeof judged === 'object' || judged === 'sensitive file' || judged === 'kept by setting'
+    const logLeftOut = (by: string) => $.ui.log(`diff-fold: ${e.props.tool} drawn by ${by}, a mod beneath left the diff out`, { to: 'debug' })
+    const inFull = async () => {
+      const drawn = await next(e)
+      if (!isOwed || holdsEngine(drawn)) return drawn
+      logLeftOut('the engine')
+      return ENGINE
+    }
     const row = memberOf(isOpen, e)
     const isRowOpen = summary !== undefined && isFullscreen && (await read($, row))
     const fileCount = summary ? summary.files.length + summary.more : 0
@@ -68,9 +80,9 @@ export const register: Register = (on, options) => {
     const fullNote = summary?.fullPaths ? `, ${summary.fullPaths.length} in full (${summary.fullBecause})` : ''
     const decision = isRowOpen ? 'in full, opened' : summary ? `folded, ${fileCount} ${fileCount === 1 ? 'file' : 'files'}${fullNote}` : `in full, ${result}`
     $.ui.log(`diff-fold: ${e.props.tool} ${decision} (isExpanded=${isExpanded}, fullscreen=${isFullscreen})`, { to: 'debug' })
-    if (!summary) return next(e)
+    if (!summary) return inFull()
 
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Button, Code, Text } = $.ui.resolve(e)
     // Only under the fullscreen layout: there ctrl+o keeps the summaries and a click reaches the button. The main
     // screen reports no clicks, and ctrl+o already shows every diff there. No hotkey, so no key of a neighbour is taken.
     const button = isFullscreen && <Button key="diff" plain label={isRowOpen ? '▾ hide diff' : '▸ show diff'} onPress={() => update($, row, value => !value)} />
@@ -78,16 +90,26 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           {button}
-          {await next(e)}
+          {await inFull()}
         </Box>
       )
     // A shell command keeps its own output, drawn by the engine without the diff, or with the diff of only the files
     // that stay in full; the summary of the rest follows it.
     const shellOutput = summary.fullPaths ? withOnlyFiles(e.props.output, summary.fullPaths) : withoutEditDiff(e.props.output)
     const drawn = e.props.tool === 'Bash' && (await next({ ...e, props: { ...e.props, output: shellOutput } }))
+    // The engine draws a result as it came, all diffs or none, so past a mod beneath the files that stay in full are
+    // drawn here, and the rest stays folded.
+    const isLeftOut = summary.fullPaths && drawn && !holdsEngine(drawn)
+    const patches = isLeftOut ? patchesOf(e.props.output, summary.fullPaths ?? [], root) : []
+    if (!patches) {
+      logLeftOut('the engine')
+      return ENGINE
+    }
+    if (patches.length > 0) logLeftOut('this mod')
     return (
       <Box flexDirection="column">
         {drawn}
+        {patches.length > 0 && drawPatches({ Box, Text, Code }, patches)}
         {drawSummary({ Box, Text }, summary, settings.icon)}
         {button}
       </Box>
