@@ -4,6 +4,8 @@ All notable changes to diff-fold. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
 ### Changed
 
 - Under the fullscreen layout the summary line is the switch: a click anywhere on `▸ 🔶 Changed src/a.ts:5 (+7 −7)` opens that
