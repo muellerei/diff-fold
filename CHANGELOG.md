@@ -4,15 +4,26 @@ All notable changes to diff-fold. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+
+- Under the fullscreen layout the summary line is the switch: a click anywhere on `▸ 🔶 Changed src/a.ts:5 (+7 −7)` opens that
+  file's diff below it, and the line stays. A Bash command that changed several files opens them one at a time; `and 2 more files`
+  opens those it counts. A file without a diff, such as an empty new one, can't be clicked. Until now a separate **▸ show diff**
+  button opened every diff of the command at once, in place of the lines and above the command's output. That was in the way
+  often: of 5938 shell commands with a diff, counted in real sessions, 3333 had changed more than one file.
+- Needs Claude Code 2.1.304 or later, until now 2.1.287. Before 2.1.304 a mod is not told that ctrl+o expanded a result, so on the
+  main screen the diffs stayed folded (checked with 2.1.296). Versions up to 2.1.294 also refuse a line that is a button: under the
+  fullscreen layout they show the full diff and an error from the mod (checked with 2.1.293). The CI now runs with 2.1.304 in place
+  of 2.1.314, so the version the README names is the one that is tested.
+
 ### Fixed
 
 - A diff that has to be seen no longer gets lost in another mod. shellcast draws shell commands and Write results itself, without the
   diff, so next to it a shell command that changed `.env` and `src/b.ts` showed a line for `src/b.ts` and nothing for `.env`, a
   Write to `.env` read `Wrote 10 lines`, and **▸ show diff** opened nothing. diff-fold handed such a result on and took for
   granted that the engine would draw it. Now it looks at what comes back: when the engine's drawing is missing, a sensitive file,
-  one `keepFull` names and a folded diff that was opened are drawn by the engine past the other mod. The README had said that
-  nothing breaks there, which was wrong. Checked in live sessions next to shellcast 0.2.9 with Claude Code 2.1.358; the tests also
-  pass with 2.1.287 and 2.1.314.
+  one `keepFull` names and a folded diff that was opened are still shown, drawn by the engine past the other mod or, for a
+  single file of a shell command, by diff-fold. The README had said that nothing breaks there, which was wrong. Checked in live sessions next to shellcast 0.2.9 with Claude Code 2.1.358.
 - A shell command that changed a sensitive file and a few lines elsewhere gives `sensitive file` as the reason in the debug log, not
   `small or no change`. The diff stayed in full before, too.
 

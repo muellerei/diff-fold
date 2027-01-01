@@ -13,8 +13,8 @@ session:
 | `counts.ts`    | Lines added and removed, the first changed line, how many places a patch changes and whether it moves only whitespace, a notebook cell's change.                                                                                              |
 | `paths.ts`     | `relativeTo`: a path relative to the project root, on Windows too.                                                                                                                                                                            |
 | `config.ts`    | The settings from `plugin.json`, with their defaults.                                                                                                                                                                                         |
-| `draw.tsx`     | How a summary is drawn, and a diff a mod beneath left out.                                                                                                                                                                                    |
-| `register.tsx` | The hooks: `session.start` registers `/diff-fold` and restores the choice, `command.run` switches it, `ui.render` on `ToolResult` draws the summary and, under the fullscreen layout, the **show diff** button.                               |
+| `draw.tsx`     | How a summary is drawn, and the diff of a single file of a shell command.                                                                                                                                                                     |
+| `register.tsx` | The hooks: `session.start` registers `/diff-fold` and restores the choice, `command.run` switches it, `ui.render` on `ToolResult` draws the summary and, under the fullscreen layout, the diff below a line that was clicked.                 |
 
 The loader lets a module hand `$` only to functions of the same file, so the split follows that line: the host stays in
 `register.tsx`, the rest takes plain values.
@@ -35,9 +35,18 @@ The loader lets a module hand `$` only to functions of the same file, so the spl
 - Every result of a folding tool leaves one line in the debug log: the tool, folded or in full and why, `isExpanded` and
   fullscreen. A second line follows when a mod beneath left the diff out, and says who drew it instead. Never in the transcript,
   never a path or text from the result.
-- The **show diff** button is drawn only under the fullscreen layout, the one surface that reports clicks, and has no hotkey.
-  Opened, the result goes on whole (`next(e)`), so the full diff is the engine's own drawing. Which rows are open is
-  per row (`memberOf`) and per session.
+- A line is a button only under the fullscreen layout, the one surface that reports clicks, and has no hotkey. It stays where it
+  is when it opens, with the diff below it. Which files are open is kept per result (`memberOf`) and per session.
+- An opened Edit, Write or NotebookEdit goes on whole (`next(e)`), so its diff is the engine's own drawing. An opened file of a
+  shell command is drawn here (`patchesOf`, `drawPatches`). `Code` refuses control characters, such as the line ends of a CRLF
+  file, and the host cuts a drawing at 100000 characters, so the diffs drawn here share a budget (`MAX_DRAWN`). One that can't
+  be drawn here is handed to the engine alone (`diffOnly`), below its own line. The engine could draw every opened file that way,
+  but it puts a two-line note under each (seen with Claude Code 2.1.358). When a mod beneath leaves that drawing out, the engine
+  draws the whole result there.
+- The lines are drawn before `next` gets a shell result without its diff. Claude Code 2.1.287 to 2.1.294 refuse a button that holds
+  `Text`, and the hook throws. When a hook throws, the host keeps the last answer of `next`: after that call the diff was gone and
+  no line named it, before it the whole diff stays, with an error in the transcript (measured, Claude Code 2.1.293). `engines` in
+  `plugin.json` can't keep such a version out, since Claude Code reads it only from 2.1.323 on.
 - A Bash result is handed on to the engine without its `bashEditDiff`, or with only the diffs of the files that stay in full
   (`withOnlyFiles`), so the command's own output is drawn as the engine draws it.
 - `bashEditDiff` exists only when Claude Code records the changed files, which its setting `bashEditDiffEnabled` decides. A mod

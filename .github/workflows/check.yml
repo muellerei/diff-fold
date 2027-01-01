@@ -17,8 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The first entry is the version the mod is tested with (README, Install).
-        claude-code: ['2.1.314', latest]
+        # The first entry is the oldest version the mod supports (README, Install).
+        claude-code: ['2.1.304', latest]
     name: Claude Code ${{ matrix.claude-code }}
     steps:
       - uses: actions/checkout@v4

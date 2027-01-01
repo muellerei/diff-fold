@@ -214,43 +214,85 @@ test('a file without a diff is drawn with its name and no counts', async ($, on)
   expect(await ui.find({ text: '🔶 Changed bin.dat (no diff)' })).toBeDefined()
 })
 
-test('under the fullscreen layout a folded diff has a button that opens it in full and folds it again', async ($, on) => {
+test('under the fullscreen layout a click on the line opens its diff below it and folds it again', async ($, on) => {
   const { logs } = host(on)
   await start($)
   const ui = await mount($, 'Edit', editOutput('/repo/a.ts', 9), { isExpanded: true }, true)
-  expect((await ui.find({ key: 'diff' }))?.text).toBe('▸ show diff')
+  expect((await ui.find({ key: 'diff-0' }))?.text).toBe('▸ 🔶 Changed a.ts:12 (+9 −1)')
+  expect(await texts(ui)).not.toContain('full diff')
 
-  await ui.press({ key: 'diff' })
-  expect(await texts(ui)).toContain('full diff')
-  expect(await ui.find({ text: '🔶 Changed a.ts:12 (+9 −1)' })).toBeUndefined()
-  expect((await ui.find({ key: 'diff' }))?.text).toBe('▾ hide diff')
-  expect(logs.map(l => l.text)).toContain('diff-fold: Edit in full, opened (isExpanded=true, fullscreen=true)')
+  await ui.press({ key: 'diff-0' })
+  expect((await ui.find({ key: 'diff-0' }))?.text).toBe('▾ 🔶 Changed a.ts:12 (+9 −1)')
+  expect(await texts(ui)).toEqual(['▾ 🔶 Changed a.ts:12 (+9 −1)', '+9', '−1', 'full diff'])
+  expect(logs.at(-1)?.text).toBe('diff-fold: Edit folded, 1 file, 1 opened (isExpanded=true, fullscreen=true)')
 
-  await ui.press({ key: 'diff' })
-  expect(await ui.find({ text: '🔶 Changed a.ts:12 (+9 −1)' })).toBeDefined()
+  await ui.press({ key: 'diff-0' })
+  expect((await ui.find({ key: 'diff-0' }))?.text).toBe('▸ 🔶 Changed a.ts:12 (+9 −1)')
   expect(await texts(ui)).not.toContain('full diff')
 })
 
-test('the button opens only its own row', async ($, on) => {
+test('a click opens only its own row', async ($, on) => {
   host(on)
   await start($)
   const first = await mount($, 'Edit', editOutput('/repo/a.ts', 9), { tool_use_id: 'a' }, true)
   const second = await mount($, 'Edit', editOutput('/repo/b.ts', 9), { tool_use_id: 'b' }, true)
-  await first.press({ key: 'diff' })
+  await first.press({ key: 'diff-0' })
   expect(await texts(first)).toContain('full diff')
-  expect(await second.find({ text: '🔶 Changed b.ts:12 (+9 −1)' })).toBeDefined()
+  expect((await second.find({ key: 'diff-0' }))?.text).toBe('▸ 🔶 Changed b.ts:12 (+9 −1)')
+  expect(await texts(second)).not.toContain('full diff')
 })
 
-test('an opened shell command shows its output with the diff, as the engine draws it', async ($, on) => {
+test('each file of a shell command opens below its own line, and the output and the other lines stay', async ($, on) => {
+  const { drawn } = host(on)
+  await start($)
+  const output = { stdout: 'ok', bashEditDiff: { files: ['a', 'b', 'c'].map(name => shellFile(`/repo/${name}.ts`, 9)), moreFiles: 0 } }
+  const ui = await mount($, 'Bash', output, {}, true)
+  await ui.press({ key: 'diff-1' })
+  expect((await texts(ui)).filter(text => !/^ ?[+−-]\d+$/.test(text) && !/^ *⎿ *$/.test(text))).toEqual([
+    'ok',
+    '▸ 🔶 Changed a.ts:4 (+9 −0)',
+    '▾ 🔶 Changed b.ts:4 (+9 −0)',
+    '  ⎿  Updated b.ts +9',
+    'b.ts',
+    '▸ 🔶 Changed c.ts:4 (+9 −0)',
+  ])
+  expect((await ui.findAll({ type: 'Code' })).map(code => code.props.path)).toEqual(['/repo/b.ts'])
+  expect(drawn.at(-1)).toEqual({ stdout: 'ok' })
+
+  await ui.press({ key: 'diff-0' })
+  expect((await texts(ui)).filter(text => /[▸▾]|Updated/.test(text))).toEqual([
+    '▾ 🔶 Changed a.ts:4 (+9 −0)',
+    '  ⎿  Updated a.ts +9',
+    '▾ 🔶 Changed b.ts:4 (+9 −0)',
+    '  ⎿  Updated b.ts +9',
+    '▸ 🔶 Changed c.ts:4 (+9 −0)',
+  ])
+  await ui.press({ key: 'diff-1' })
+  expect((await ui.findAll({ type: 'Code' })).map(code => code.props.path)).toEqual(['/repo/a.ts'])
+})
+
+test('the line that counts the rest opens the files it counts', async ($, on) => {
   host(on)
   await start($)
-  const output = { stdout: 'ok', bashEditDiff: { files: [shellFile('/repo/a.ts', 9)], moreFiles: 0 } }
-  const ui = await mount($, 'Bash', output, {}, true)
-  await ui.press({ key: 'diff' })
-  expect(await texts(ui)).toContain('ok with diff')
+  const names = ['a', 'b', 'c', 'd', 'e']
+  const ui = await mount($, 'Bash', { stdout: 'ok', bashEditDiff: { files: names.map(name => shellFile(`/repo/${name}.ts`, 9)), moreFiles: 0 } }, {}, true)
+  expect((await ui.find({ key: 'diff-3' }))?.text).toBe('▸ 🔶 and 2 more files')
+  await ui.press({ key: 'diff-3' })
+  expect((await ui.find({ key: 'diff-3' }))?.text).toBe('▾ 🔶 and 2 more files')
+  expect((await ui.findAll({ type: 'Code' })).map(code => code.props.path)).toEqual(['/repo/d.ts', '/repo/e.ts'])
 })
 
-test('on the main screen there is no button: ctrl+o shows the diffs there, and a click would not arrive', async ($, on) => {
+test('a line with no diff behind it cannot be clicked and lines up with the others', async ($, on) => {
+  host(on)
+  await start($)
+  const bashEditDiff = { files: [shellFile('/repo/a.ts', 9)], moreFiles: 4, changedFiles: ['/repo/a.ts', '/repo/1.dat', '/repo/2.dat', '/repo/3.dat'] }
+  const ui = await mount($, 'Bash', { stdout: 'ok', bashEditDiff }, {}, true)
+  expect(await ui.find({ text: '  🔶 Changed 1.dat (no diff)' })).toBeDefined()
+  expect(await ui.find({ text: '  🔶 and 2 more files' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(1)
+})
+
+test('on the main screen the line is no button: ctrl+o shows the diffs there, and a click would not arrive', async ($, on) => {
   host(on)
   await start($)
   const ui = await mount($, 'Edit', editOutput('/repo/a.ts', 9), {}, false)
@@ -323,7 +365,7 @@ test('a sensitive file is drawn by the engine past such a mod while expanded, af
   expect(await (await mount($, 'Write', written('/repo/.env'), {}, true)).drawn()).toMatchObject(ENGINE)
 })
 
-test('each way to open a folded diff reaches it past such a mod: the button, ctrl+o and the command', async ($, on) => {
+test('each way to open a folded diff reaches it past such a mod: the click, ctrl+o and the command', async ($, on) => {
   host(on, { isSwallowed: true })
   await start($)
   for (const [tool, output] of [
@@ -331,9 +373,11 @@ test('each way to open a folded diff reaches it past such a mod: the button, ctr
     ['Bash', shell(shellFile('/repo/a.ts', 9))],
   ] as const) {
     const ui = await mount($, tool, output, {}, true)
-    expect(await ui.find({ text: /^🔶 Changed a\.ts/ })).toBeDefined()
-    await ui.press({ key: 'diff' })
-    expect(await ui.drawn()).toMatchObject({ children: [{ type: 'Button' }, ENGINE] })
+    expect((await ui.find({ key: 'diff-0' }))?.text).toMatch(/^▸ 🔶 Changed a\.ts/)
+    await ui.press({ key: 'diff-0' })
+    expect((await ui.find({ key: 'diff-0' }))?.text).toMatch(/^▾ 🔶 Changed a\.ts/)
+    if (tool === 'Write') expect(JSON.stringify(await ui.drawn())).toContain('"type":"engine"')
+    else expect((await ui.findAll({ type: 'Code' })).map(code => code.props.path)).toEqual(['/repo/a.ts'])
     await ui.unmount()
 
     const expanded = await mount($, tool, output, { isExpanded: true }, false)
@@ -352,7 +396,7 @@ test('a shell command that changed a sensitive file among others shows its diff 
   expect(await ui.find({ text: '  ⎿  Updated .env +9' })).toBeDefined()
   const codes = await ui.findAll({ type: 'Code' })
   expect(codes.map(code => code.props)).toEqual([{ format: 'diff', path: '/repo/.env', source: '@@ -1,0 +4,9 @@\n' + Array(9).fill('+x').join('\n') }])
-  expect(await ui.find({ text: '🔶 Changed a.ts:4 (+9 −0)' })).toBeDefined()
+  expect((await ui.find({ key: 'diff-0' }))?.text).toBe('▸ 🔶 Changed a.ts:4 (+9 −0)')
   expect(logs.at(-1)?.text).toBe('diff-fold: Bash drawn by this mod, a mod beneath left the diff out')
 })
 
@@ -362,6 +406,89 @@ test('a diff the mod cannot draw itself leaves the whole result to the engine ra
   const hunk = { oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: ['+A=\x1b[2J'] }
   const ui = await mount($, 'Bash', shell({ filePath: '/repo/.env', hunks: [hunk] }, shellFile('/repo/a.ts', 9)), {}, true)
   expect(await ui.drawn()).toMatchObject(ENGINE)
+})
+
+// The rows under a shell command's output, each as the types of its elements: the line and what is open below it.
+async function rowTypes(ui: Awaited<ReturnType<typeof mount>>, count: number) {
+  const { children } = (await ui.drawn()) as unknown as { children: { children?: { type: string }[] }[] }
+  return children.slice(-count).map(row => row.children?.map(child => child.type))
+}
+const undrawable = (filePath: string) => ({ filePath, hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 9, lines: Array(9).fill('+A=\x1b[2J') }] })
+// One added line of this many characters, and enough short ones to be folded.
+const long = (filePath: string, length: number) => ({
+  filePath,
+  hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 9, lines: [`+${'x'.repeat(length)}`, ...Array(8).fill('+x')] }],
+})
+
+test('an opened diff the mod cannot draw is drawn by the engine, alone and below its own line; the others stay', async ($, on) => {
+  const { drawn } = host(on)
+  await start($)
+  const files = [shellFile('/repo/a.ts', 9), undrawable('/repo/b.ts'), shellFile('/repo/c.ts', 9)]
+  const ui = await mount($, 'Bash', { stdout: 'ok', bashEditDiff: { files, moreFiles: 0 } }, {}, true)
+  await ui.press({ key: 'diff-0' })
+  await ui.press({ key: 'diff-1' })
+  expect(await rowTypes(ui, 3)).toEqual([['Button', 'Box'], ['Button', 'Box'], ['Button']])
+  expect((await ui.findAll({ type: 'Code' })).map(code => code.props.path)).toEqual(['/repo/a.ts'])
+  expect(drawn.at(-1)).toMatchObject({ stdout: '', bashEditDiff: { files: [files[1]], moreFiles: 0 } })
+  expect((await texts(ui)).filter(text => text === 'ok')).toHaveLength(1)
+})
+
+test('opened diffs that are too long for one drawing together are not cut: the engine draws the one that no longer fits', async ($, on) => {
+  const { drawn } = host(on)
+  await start($)
+  const files = [long('/repo/a.ts', 60_000), long('/repo/b.ts', 60_000), shellFile('/repo/c.ts', 9)]
+  const ui = await mount($, 'Bash', { stdout: 'ok', bashEditDiff: { files, moreFiles: 0 } }, {}, true)
+  for (const key of ['diff-0', 'diff-1', 'diff-2']) await ui.press({ key })
+  expect((await ui.findAll({ type: 'Code' })).map(code => code.props.path)).toEqual(['/repo/a.ts', '/repo/c.ts'])
+  expect(drawn.at(-1)).toMatchObject({ bashEditDiff: { files: [files[1]] } })
+})
+
+test('past a mod that leaves diffs out, the engine draws the whole result below an opened line whose diff the mod cannot draw', async ($, on) => {
+  const { logs } = host(on, { isSwallowed: true })
+  await start($)
+  const ui = await mount($, 'Bash', shell(undrawable('/repo/a.ts'), shellFile('/repo/b.ts', 9), shellFile('/repo/c.ts', 9)), {}, true)
+  await ui.press({ key: 'diff-0' })
+  await ui.press({ key: 'diff-1' })
+  expect(await rowTypes(ui, 3)).toEqual([['Button', 'engine'], ['Button', 'Box'], ['Button']])
+  expect(logs.at(-1)?.text).toBe('diff-fold: Bash drawn by the engine, a mod beneath left the diff out')
+})
+
+test('a sensitive diff drawn past such a mod and an opened one share the room of one drawing, so neither is cut', async ($, on) => {
+  host(on, { isSwallowed: true })
+  await start($)
+  const ui = await mount($, 'Bash', shell(long('/repo/.env', 60_000), long('/repo/a.ts', 60_000)), {}, true)
+  await ui.press({ key: 'diff-0' })
+  expect((await ui.findAll({ type: 'Code' })).map(code => code.props.path)).toEqual(['/repo/.env'])
+  expect(await rowTypes(ui, 1)).toEqual([['Button', 'engine']])
+})
+
+test('a file with an empty diff cannot be clicked', async ($, on) => {
+  host(on)
+  await start($)
+  const ui = await mount($, 'Bash', shell({ filePath: '/repo/empty.txt', hunks: [], created: true }, shellFile('/repo/a.ts', 9)), {}, true)
+  expect(await ui.find({ text: '  🔶 Created empty.txt (+0 −0)' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(1)
+})
+
+// Claude Code before 2.1.295 refuses a button that holds `Text`, and keeps the last answer of `next` when the hook throws.
+// So the shell result without its diff must not have been asked for when the first button is made. The test host fails on
+// any hook that throws, so this looks at the order instead.
+test('the clickable lines are made before the engine is handed a shell result without its diff', async ($, on) => {
+  const { drawn } = host(on)
+  const askedBefore: number[] = []
+  on('ui.resolve', async (_, e, next) => {
+    const table = await next(e)
+    const { Button } = table as unknown as { Button: (...args: unknown[]) => unknown }
+    const counted = (...args: unknown[]) => {
+      askedBefore.push(drawn.length)
+      return Button(...args)
+    }
+    return { ...table, Button: counted } as unknown as typeof table
+  })
+  await start($)
+  await mount($, 'Bash', shell(shellFile('/repo/a.ts', 9)), {}, true)
+  expect(askedBefore).toEqual([0])
+  expect(drawn).toHaveLength(1)
 })
 
 test('what diff-fold neither folds nor holds in full stays as the mod beneath draws it', async ($, on) => {
