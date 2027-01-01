@@ -33,6 +33,8 @@ When a diff is not folded as expected, start Claude Code with `--debug-file <pat
 `diff-fold:`. Each says, per result of Edit, Write, NotebookEdit or Bash, whether it was folded or drawn in full and why, with the
 `isExpanded` and fullscreen values the decision turned on. Without a debug log the lines go nowhere. A render can run more than once
 per result (a scroll, a resize), so the same line may repeat.
+`drawn by the engine, a mod beneath left the diff out` (or `by this mod`) after it means another mod answered without the diff and
+diff-fold stepped in.
 
 A Bash call that changed files but left no line usually came without `bashEditDiff`: Claude Code records the changed files only
 when `bashEditDiffEnabled` is on (see the README) and the command runs inside a git repository (measured, Claude Code 2.1.316).

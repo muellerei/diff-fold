@@ -14,7 +14,7 @@ function folded(result: Summary | Kept): Summary {
 
 test('Edit: the path relative to the root, the first changed line, and the counts', async () => {
   expect(summarize('Edit', editOutput('/repo/src/a.ts', 6), ROOT, 5)).toEqual({
-    files: [{ verb: 'Changed', where: 'src/a.ts:12', change: { added: 6, removed: 1 } }],
+    files: [{ verb: 'Changed', where: 'src/a.ts:12', path: '/repo/src/a.ts', change: { added: 6, removed: 1 } }],
     more: 0,
   })
 })
@@ -36,7 +36,7 @@ test('Edit: an empty patch takes git counts, and then names no line', async () =
 
 test('a change in more than one place counts its places, so the first line does not read as the only one', async () => {
   expect(folded(summarize('Edit', editInPlaces('/repo/a.ts', 3, 2), ROOT, 5)).files).toEqual([
-    { verb: 'Changed', where: 'a.ts:12', change: { added: 6, removed: 3 }, places: 3 },
+    { verb: 'Changed', where: 'a.ts:12', path: '/repo/a.ts', change: { added: 6, removed: 3 }, places: 3 },
   ])
   const updated = { ...editInPlaces('/repo/old.ts', 2, 4), type: 'update', content: '' }
   expect(folded(summarize('Write', updated, ROOT, 5)).files[0]).toMatchObject({ where: 'old.ts:12', places: 2 })
@@ -47,7 +47,7 @@ test('a change in more than one place counts its places, so the first line does 
 test('a change that moves only whitespace says so, for an edit, an overwrite and a shell command alike', async () => {
   const reindented = [{ newStart: 10, lines: [' a', '-  one()', '-  two()', '-  three()', '+    one()', '+    two()', '+    three()'] }]
   expect(folded(summarize('Edit', editOutput('/repo/a.ts', 0, { structuredPatch: reindented }), ROOT, 5)).files).toEqual([
-    { verb: 'Changed', where: 'a.ts:11', change: { added: 3, removed: 3 }, whitespaceOnly: true },
+    { verb: 'Changed', where: 'a.ts:11', path: '/repo/a.ts', change: { added: 3, removed: 3 }, whitespaceOnly: true },
   ])
   const updated = { ...editOutput('/repo/b.ts', 0, { structuredPatch: reindented }), type: 'update', content: '' }
   expect(folded(summarize('Write', updated, ROOT, 5)).files[0]).toMatchObject({ whitespaceOnly: true })
@@ -94,9 +94,13 @@ test('a file a shell command created or deleted is never called whitespace only,
 
 test('Write: a new file is Created with its line count; an overwrite is Changed like an edit', async () => {
   const created = { type: 'create', filePath: '/repo/new.ts', content: 'a\nb\nc\nd\ne\nf\n', structuredPatch: [], originalFile: null }
-  expect(folded(summarize('Write', created, ROOT, 5)).files).toEqual([{ verb: 'Created', where: 'new.ts', change: { added: 6, removed: 0 } }])
+  expect(folded(summarize('Write', created, ROOT, 5)).files).toEqual([
+    { verb: 'Created', where: 'new.ts', path: '/repo/new.ts', change: { added: 6, removed: 0 } },
+  ])
   const updated = { ...editOutput('/repo/old.ts', 7), type: 'update', content: '' }
-  expect(folded(summarize('Write', updated, ROOT, 5)).files).toEqual([{ verb: 'Changed', where: 'old.ts:12', change: { added: 7, removed: 1 } }])
+  expect(folded(summarize('Write', updated, ROOT, 5)).files).toEqual([
+    { verb: 'Changed', where: 'old.ts:12', path: '/repo/old.ts', change: { added: 7, removed: 1 } },
+  ])
 })
 
 test('Write: a write held for review is left whole, new file or not', async () => {
@@ -106,7 +110,9 @@ test('Write: a write held for review is left whole, new file or not', async () =
 
 test('NotebookEdit: the notebook and its cell; a failed edit is left whole', async () => {
   const cell = { notebook_path: '/repo/n.ipynb', cell_id: 'c1', old_source: 'a', new_source: 'b\nc\nd\ne\nf\ng', edit_mode: 'replace' }
-  expect(folded(summarize('NotebookEdit', cell, ROOT, 5)).files).toEqual([{ verb: 'Changed', where: 'n.ipynb cell c1', change: { added: 6, removed: 1 } }])
+  expect(folded(summarize('NotebookEdit', cell, ROOT, 5)).files).toEqual([
+    { verb: 'Changed', where: 'n.ipynb cell c1', path: '/repo/n.ipynb', change: { added: 6, removed: 1 } },
+  ])
   expect(summarize('NotebookEdit', { ...cell, error: 'no such cell' }, ROOT, 5)).toBe('failed')
 })
 
@@ -120,9 +126,9 @@ test('Bash: each changed file on its own line, created and deleted ones named so
   }
   expect(summarize('Bash', output, ROOT, 5)).toEqual({
     files: [
-      { verb: 'Changed', where: 'a.ts:4', change: { added: 3, removed: 0 } },
-      { verb: 'Created', where: 'b.ts', change: { added: 3, removed: 0 } },
-      { verb: 'Deleted', where: 'c.ts', change: { added: 1, removed: 0 } },
+      { verb: 'Changed', where: 'a.ts:4', path: '/repo/a.ts', change: { added: 3, removed: 0 } },
+      { verb: 'Created', where: 'b.ts', path: '/repo/b.ts', change: { added: 3, removed: 0 } },
+      { verb: 'Deleted', where: 'c.ts', path: '/repo/c.ts', change: { added: 1, removed: 0 } },
     ],
     more: 0,
   })
@@ -139,13 +145,14 @@ test(`Bash: past ${MAX_FILES} files the rest are counted, those the host left ou
   const summary = folded(summarize('Bash', { bashEditDiff: { files, moreFiles: 4 } }, ROOT, 5))
   expect(summary.files.map(file => file.where)).toEqual(['f0.ts:4', 'f1.ts:4', 'f2.ts:4'])
   expect(summary.more).toBe(6)
+  expect(summary.morePaths).toEqual(['/repo/f3.ts', '/repo/f4.ts'])
 })
 
 test('Bash: a file the host has no diff for (a binary one) is named from changedFiles, without counts', async () => {
   const output = { bashEditDiff: { files: [shellFile('/repo/a.ts', 9)], moreFiles: 1, changedFiles: ['/repo/bin.dat', '/repo/a.ts'] } }
   expect(summarize('Bash', output, ROOT, 5)).toEqual({
     files: [
-      { verb: 'Changed', where: 'a.ts:4', change: { added: 9, removed: 0 } },
+      { verb: 'Changed', where: 'a.ts:4', path: '/repo/a.ts', change: { added: 9, removed: 0 } },
       { verb: 'Changed', where: 'bin.dat' },
     ],
     more: 0,
@@ -160,6 +167,15 @@ test('Bash: no more files are named than the host counts, the rest stay counted,
   const files = Array.from({ length: MAX_FILES }, (_, i) => shellFile(`/repo/f${i}.ts`, 3))
   const full = { bashEditDiff: { files, moreFiles: 2, changedFiles: ['/repo/x.bin', '/repo/y.bin'] } }
   expect(summarize('Bash', full, ROOT, 5)).toMatchObject({ more: 2 })
+})
+
+test('Bash: a file with an empty diff, such as a new empty one, has no path to open, on its own line and among the rest', async () => {
+  const empty = (name: string) => ({ filePath: `/repo/${name}`, hunks: [], created: true })
+  const files = [empty('1.txt'), shellFile('/repo/a.ts', 9), shellFile('/repo/b.ts', 9), empty('2.txt'), shellFile('/repo/c.ts', 9)]
+  const summary = folded(summarize('Bash', { bashEditDiff: { files, moreFiles: 0 } }, ROOT, 5))
+  expect(summary.files[0]).toEqual({ verb: 'Created', where: '1.txt', change: { added: 0, removed: 0 } })
+  expect(summary.files.map(file => file.path)).toEqual([undefined, '/repo/a.ts', '/repo/b.ts'])
+  expect(summary).toMatchObject({ more: 2, morePaths: ['/repo/c.ts'] })
 })
 
 test('Bash: only files without a diff is no summary; the host draws that call itself', async () => {
@@ -345,7 +361,7 @@ test('Bash: a sensitive file among others is left to the engine in full, the oth
     bashEditDiff: { files: [shellFile('/repo/package.json', 8), lock], moreFiles: 0, changedFiles: ['/repo/package.json', '/repo/package-lock.json'] },
   }
   expect(summarize('Bash', npm, ROOT, 5)).toEqual({
-    files: [{ verb: 'Created', where: 'package-lock.json', change: { added: 22, removed: 0 } }],
+    files: [{ verb: 'Created', where: 'package-lock.json', path: '/repo/package-lock.json', change: { added: 22, removed: 0 } }],
     more: 0,
     fullPaths: ['/repo/package.json'],
     fullBecause: 'sensitive file',
@@ -362,7 +378,7 @@ test('Bash: only sensitive files, or a small rest beside them, leave the whole d
   const sensitive = { bashEditDiff: { files: [shellFile('/repo/.env', 9), shellFile('/repo/package.json', 9)], moreFiles: 0 } }
   expect(summarize('Bash', sensitive, ROOT, 5)).toBe('sensitive file')
   const smallRest = { bashEditDiff: { files: [shellFile('/repo/.env', 9), shellFile('/repo/a.ts', 3)], moreFiles: 0 } }
-  expect(summarize('Bash', smallRest, ROOT, 5)).toBe('small or no change')
+  expect(summarize('Bash', smallRest, ROOT, 5)).toBe('sensitive file')
   expect(summarize('Bash', { bashEditDiff: { files: [shellFile('/repo/a.ts', 9)] } }, ROOT, 5)).not.toHaveProperty('fullPaths')
 })
 

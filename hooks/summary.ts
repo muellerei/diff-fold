@@ -4,14 +4,16 @@
 import { countCell, countHunks, firstChangedLine, isWhitespaceOnly, linesOf, placesOf, sum, type Change, type Hunk } from './counts'
 import { relativeTo } from './paths'
 
-// `change` is absent for a file the host changed but has no diff for (a binary one): it is named without counts.
+// `change` is absent for a file the host changed but has no diff for (a binary one): it is named without counts. `path`
+// is the file as the host names it, set when there is a diff to open.
 // `places` is set only when the change is in more than one place, so the line in `where` does not read as the only one.
 // `whitespaceOnly` is set only when the change moves nothing but whitespace, so a reindent does not pass for an edit.
-export type FileLine = { verb: 'Changed' | 'Created' | 'Deleted'; where: string; change?: Change; places?: number; whitespaceOnly?: true }
-// A Bash command that changed more files than are listed ends in one line that counts the rest.
+export type FileLine = { verb: 'Changed' | 'Created' | 'Deleted'; where: string; path?: string; change?: Change; places?: number; whitespaceOnly?: true }
+// A Bash command that changed more files than are listed ends in one line that counts the rest; `morePaths` names those
+// of them that have a diff to open.
 // A Bash command that changed a sensitive file among others also names the files whose diff the engine draws in full
 // (`fullPaths`, as the host names them) and why (`fullBecause`); `files` and `more` count only the rest.
-export type Summary = { files: FileLine[]; more: number; fullPaths?: string[]; fullBecause?: Kept }
+export type Summary = { files: FileLine[]; more: number; morePaths?: string[]; fullPaths?: string[]; fullBecause?: Kept }
 // Why a result's diff stays in full, as the debug log names it.
 export type Kept = 'held for review' | 'sensitive file' | 'kept by setting' | 'failed' | 'small or no change' | 'no diff' | 'unknown result'
 
@@ -134,14 +136,20 @@ function summed(tool: string, output: unknown, root: string, smallLines: number,
       if (written.type !== 'create') return folded(patchedLine(written, root))
       if (written.staged) return 'held for review'
       if (typeof written.filePath !== 'string') return 'unknown result'
-      return folded({ verb: 'Created', where: relativeTo(written.filePath, root), change: { added: linesOf(written.content), removed: 0 } })
+      return folded({
+        verb: 'Created',
+        where: relativeTo(written.filePath, root),
+        path: written.filePath,
+        change: { added: linesOf(written.content), removed: 0 },
+      })
     }
     case 'NotebookEdit': {
       const notebook = output as Notebook
       if (notebook.error) return 'failed'
       if (typeof notebook.notebook_path !== 'string') return 'unknown result'
       const cell = notebook.cell_id ? ` cell ${notebook.cell_id}` : ''
-      return folded({ verb: 'Changed', where: relativeTo(notebook.notebook_path, root) + cell, change: countCell(notebook.old_source, notebook.new_source) })
+      const change = countCell(notebook.old_source, notebook.new_source)
+      return folded({ verb: 'Changed', where: relativeTo(notebook.notebook_path, root) + cell, path: notebook.notebook_path, change })
     }
     case 'Bash':
       return shellSummary(output as Shell, root, isSmall, isKept)
@@ -162,6 +170,9 @@ const notesOf = (hunks: readonly Hunk[] | undefined, path: string) => {
   return { ...(places > 1 ? { places } : {}), ...(whitespaceOnly ? { whitespaceOnly: true as const } : {}) }
 }
 
+// The path a click opens, left out for a file whose diff is empty: a new empty file, or a diff the host could not make.
+const pathIfDiff = (path: string, hunks: readonly Hunk[] | undefined) => (hunks?.length ? { path } : {})
+
 // An Edit, or a Write over an existing file.
 function patchedLine(output: Patched, root: string): FileLine | Kept {
   if (output.staged) return 'held for review'
@@ -172,7 +183,13 @@ function patchedLine(output: Patched, root: string): FileLine | Kept {
       ? { added: output.gitDiff.additions, removed: output.gitDiff.deletions }
       : countHunks(output.structuredPatch)
   const line = firstChangedLine(output.structuredPatch)
-  return { verb: 'Changed', where: located(output.filePath, root, line), change, ...notesOf(output.structuredPatch, output.filePath) }
+  return {
+    verb: 'Changed',
+    where: located(output.filePath, root, line),
+    ...pathIfDiff(output.filePath, output.structuredPatch),
+    change,
+    ...notesOf(output.structuredPatch, output.filePath),
+  }
 }
 
 // The files a shell command changed (sed -i, a heredoc, a generator), each on a line of its own. Judged small by the
@@ -193,6 +210,7 @@ function shellSummary(output: Shell, root: string, isSmall: (change: Change) => 
     return {
       verb: file.created ? 'Created' : file.deleted ? 'Deleted' : 'Changed',
       where: located(file.filePath, root, changed ? firstChangedLine(file.hunks) : undefined),
+      ...pathIfDiff(file.filePath, file.hunks),
       change: countHunks(file.hunks),
       ...(changed ? notesOf(file.hunks, file.filePath) : {}),
     }
@@ -203,9 +221,10 @@ function shellSummary(output: Shell, root: string, isSmall: (change: Change) => 
   const unlisted = [...new Set(output.bashEditDiff?.changedFiles ?? [])].filter((path): path is string => typeof path === 'string' && !listed.has(path))
   const named = unlisted.slice(0, moreFiles)
   lines.push(...named.map(path => ({ verb: 'Changed' as const, where: relativeTo(path, root) })))
-  if (isSmall(sum(lines.flatMap(line => line.change ?? [])))) return 'small or no change'
+  if (isSmall(sum(lines.flatMap(line => line.change ?? [])))) return full.length ? fullBecause : 'small or no change'
   const shown = lines.slice(0, MAX_FILES)
-  const rest = { files: shown, more: lines.length - shown.length + moreFiles - named.length }
+  const morePaths = lines.slice(MAX_FILES).flatMap(line => line.path ?? [])
+  const rest = { files: shown, more: lines.length - shown.length + moreFiles - named.length, ...(morePaths.length ? { morePaths } : {}) }
   return full.length ? { ...rest, fullPaths: full.map(file => file.filePath), fullBecause } : rest
 }
 
@@ -217,6 +236,40 @@ export function withOnlyFiles(output: unknown, paths: readonly string[]): unknow
   const shell = output as Shell
   const files = (shell.bashEditDiff?.files ?? []).filter(file => paths.includes(file.filePath))
   return { ...output, bashEditDiff: { ...shell.bashEditDiff, files, moreFiles: 0, changedFiles: files.map(file => file.filePath) } }
+}
+
+// A Bash result that is nothing but the diff of these files, for the engine to draw it without the command's output.
+export const diffOnly = (output: unknown, paths: readonly string[]) =>
+  withOnlyFiles({ bashEditDiff: (output as Shell).bashEditDiff, stdout: '', stderr: '', interrupted: false }, paths)
+
+// One file's diff as `Code` draws it with `format: 'diff'`, and what the line above it says.
+export type Patch = { verb: 'Updated' | 'Created' | 'Deleted'; where: string; change: Change; path: string; source: string }
+
+// `Code` refuses control characters other than tab and newline (the host's type declarations, Claude Code 2.1.358).
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is what this is for
+const UNDRAWABLE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/
+// How much diff this mod draws for one result. The host cuts a drawing at 100000 characters in all (same place), and the
+// lines and file names around the diffs count too.
+export const MAX_DRAWN = 90_000
+
+export const lengthOf = (patches: readonly Patch[]) => patches.reduce((length, patch) => length + patch.source.length, 0)
+
+// The diffs of only these files of a Bash result, for this mod to draw itself: below a clicked line, or when a mod beneath
+// left them out. Undefined when one of them cannot be drawn or they are longer than `room` together, so the caller falls
+// back to the engine instead of showing a part.
+export function patchesOf(output: unknown, paths: readonly string[], root: string, room: number): Patch[] | undefined {
+  const files = ((output as Shell).bashEditDiff?.files ?? []).filter(file => paths.includes(file.filePath))
+  const patches = files.map(file => ({
+    verb: file.created ? ('Created' as const) : file.deleted ? ('Deleted' as const) : ('Updated' as const),
+    where: readable(relativeTo(file.filePath, root)),
+    change: countHunks(file.hunks),
+    path: file.filePath,
+    source: (file.hunks ?? [])
+      .map(hunk => [`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`, ...hunk.lines].join('\n'))
+      .join('\n'),
+  }))
+  const isDrawable = patches.every(patch => patch.source !== '' && !UNDRAWABLE.test(patch.source) && !UNDRAWABLE.test(patch.path))
+  return isDrawable && lengthOf(patches) <= room ? patches : undefined
 }
 
 // A Bash result without the per-file diff, for the engine to draw the command's own output.

@@ -18,15 +18,16 @@ A change in more than one place says how many follow the first, `Changed src/a.t
 out, says that too: `Changed src/a.ts:41 (+12 −12, whitespace only)`.
 Small diffs, diffs held for your review, failed edits and changes to sensitive files such as `.env` stay in full.
 To see a folded diff, press ctrl+o: the expanded transcript shows every diff in full. Under the fullscreen layout ctrl+o keeps
-the summaries; click **▸ show diff** under one to open that diff (**▾ hide diff** folds it again), or switch them all with
-`/diff-fold`. The button is drawn only there: the main screen reports no clicks, and ctrl+o already does the job.
+the summaries; each line with a diff behind it starts with `▸` there, and a click anywhere on it opens the diff of that file
+below it. A second click folds it again, and `/diff-fold` switches them all. Lines are clickable only there: the main screen
+reports no clicks, and ctrl+o already does the job.
 
 Folding changes only what the transcript shows. The files and what Claude sees stay as they are, and `git diff` or your
 editor still shows every change in full, the place to look when edits are accepted without asking.
 
 ## Install
 
-Needs Claude Code 2.1.287 or later, the first version that runs mods. Tested with Claude Code 2.1.314. Run inside Claude Code:
+Needs Claude Code 2.1.304 or later; every change is tested with that version and the latest. Run inside Claude Code:
 
 ```text
 /plugin marketplace add muellerei/diff-fold
@@ -152,8 +153,17 @@ To turn it on, add this line to your user settings, `~/.claude/settings.json`, a
 
 `/diff-fold` switches between summaries and full diffs and says which is on. The choice is kept across sessions.
 
-Under the fullscreen layout each summary also has a **▸ show diff** button that opens just that diff; **▾ hide diff** folds it
-again. Which diffs are open is not kept: a new session starts with all of them folded.
+Under the fullscreen layout a click on a line opens just that file's diff, and the line stays above it:
+
+```text
+▸ 🔶 Changed src/a.ts:5 (+7 −7)
+▾ 🔶 Changed src/b.ts:12 (+9 −1)
+  (the diff of src/b.ts)
+▸ 🔶 and 2 more files
+```
+
+The last line of a command that changed many files opens those it counts, as far as they have a diff. A file without one, such
+as a binary or an empty new file, has no `▸` and can't be opened. Which diffs are open is not kept: a new session starts with all of them folded.
 
 ## Settings
 
@@ -188,8 +198,8 @@ For Bash commands Claude Code's own setting `bashEditDiffEnabled` matters too; s
 - **Reads:** the result Claude Code draws under each Edit, Write, NotebookEdit and Bash call (the paths, the diff and its counts),
   and the project folder when the session starts, so paths stay relative to it.
 - **Writes:** no files. Whether diffs are hidden is kept in the mod's store in Claude Code, so `/diff-fold` holds across
-  sessions; which rows are open lives in the session only. With `--debug-file`, one line per result: the tool and the decision,
-  never a path or text from the result.
+  sessions; which rows are open lives in the session only. With `--debug-file`, one line per result, and a second when another
+  mod left the diff out: the tool and the decision, never a path or text from the result.
 - **Network and processes:** none.
 
 `claude plugin validate .` lists every call the hooks make.
@@ -199,8 +209,15 @@ For Bash commands Claude Code's own setting `bashEditDiffEnabled` matters too; s
 diff-fold draws only the result block under Edit, Write, NotebookEdit and file-changing Bash calls. It leaves tool rows, grouped
 rows and the area above the prompt alone.
 
-A mod that also shortens Write results (shellcast does) meets diff-fold there. Nothing breaks: whichever of the two comes first in
-the chain draws the line you see.
+A mod that also shortens results meets diff-fold there. shellcast does: it draws one line without the diff for a Write, and under the
+fullscreen layout nothing below a shell command. When diff-fold comes first in the chain, no diff it stands for gets lost in such a mod:
+
+- a change to a sensitive file, or one `keepFull` names, is still shown in full
+- a click on a line, ctrl+o on the main screen and `/diff-fold` still open a folded diff
+
+Claude Code then draws the result itself, past the other mod. For a Bash command diff-fold draws a diff itself in two cases: a
+file you opened with a click, and a file that stays in full while the others are folded. A small diff of any other file is left
+to the other mod, which may shorten it. When the other mod comes first and draws the result itself, diff-fold is not asked and can't help.
 
 ## Credits
 

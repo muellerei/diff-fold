@@ -2,18 +2,18 @@
 // pure modules (summary.ts, counts.ts, paths.ts, config.ts); this file only wires them to the host.
 
 import { atom, memberOf, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { Register, RenderElement } from 'claude-code'
 
 import type { StartRoot } from '../types'
 import { settingsFrom } from './config'
 import { matcherFor } from './paths'
-import { drawSummary } from './draw'
-import { summarize, TOOLS, withOnlyFiles, withoutEditDiff } from './summary'
+import { areOpen, drawPatches, drawRows, ENGINE, holdsEngine } from './draw'
+import { diffOnly, lengthOf, MAX_DRAWN, patchesOf, summarize, TOOLS, withOnlyFiles, withoutEditDiff } from './summary'
 
 const COMMAND = 'diff-fold'
 const STORE_KEY = 'isHiding'
 const isHiding = atom({ plugin: 'diff-fold', key: 'isHiding' } as const, true)
-const isOpen = atom({ plugin: 'diff-fold', key: 'isOpen' } as const, false)
+const openPaths = atom({ plugin: 'diff-fold', key: 'openPaths' } as const, [] as readonly string[])
 const startRoot = atom({ plugin: 'diff-fold', key: 'startRoot' } as const, null as StartRoot)
 
 export const register: Register = (on, options) => {
@@ -59,37 +59,80 @@ export const register: Register = (on, options) => {
     else if (isExpanded && !isFullscreen) keptBecause = 'expanded'
     else if (!(await read($, isHiding))) keptBecause = 'switched off'
     const root = (await read($, startRoot)) ?? (await $.session.root())
-    const result = keptBecause ?? summarize(e.props.tool, e.props.output, root, settings.smallDiffLines, isKept)
+    const judged = summarize(e.props.tool, e.props.output, root, settings.smallDiffLines, isKept)
+    const result = keptBecause ?? judged
     const summary = typeof result === 'string' ? undefined : result
-    const row = memberOf(isOpen, e)
-    const isRowOpen = summary !== undefined && isFullscreen && (await read($, row))
+    // Two kinds of diff must not get lost in a mod beneath: one that has to be seen, and one this mod folds and the
+    // person opened (a click, ctrl+o, `/diff-fold`). A command that failed after changing files counts too. Everything
+    // else is that mod's to shorten.
+    const isOwed = typeof judged === 'object' || judged === 'sensitive file' || judged === 'kept by setting'
+    const logLeftOut = (by: string) => $.ui.log(`diff-fold: ${e.props.tool} drawn by ${by}, a mod beneath left the diff out`, { to: 'debug' })
+    const inFull = async (asked = e) => {
+      const drawn = await next(asked)
+      if (!isOwed || holdsEngine(drawn)) return drawn
+      logLeftOut('the engine')
+      return ENGINE
+    }
+    const openedAtom = memberOf(openPaths, e)
+    const opened = summary !== undefined && isFullscreen ? await read($, openedAtom) : []
     const fileCount = summary ? summary.files.length + summary.more : 0
     // Debug log only, never the transcript, and no content: the tool, the decision and the two facts it turns on.
     const fullNote = summary?.fullPaths ? `, ${summary.fullPaths.length} in full (${summary.fullBecause})` : ''
-    const decision = isRowOpen ? 'in full, opened' : summary ? `folded, ${fileCount} ${fileCount === 1 ? 'file' : 'files'}${fullNote}` : `in full, ${result}`
+    const openNote = opened.length > 0 ? `, ${opened.length} opened` : ''
+    const decision = summary ? `folded, ${fileCount} ${fileCount === 1 ? 'file' : 'files'}${fullNote}${openNote}` : `in full, ${result}`
     $.ui.log(`diff-fold: ${e.props.tool} ${decision} (isExpanded=${isExpanded}, fullscreen=${isFullscreen})`, { to: 'debug' })
-    if (!summary) return next(e)
+    if (!summary) return inFull()
 
-    const { Box, Button, Text } = $.ui.resolve(e)
-    // Only under the fullscreen layout: there ctrl+o keeps the summaries and a click reaches the button. The main
+    const { Box, Button, Code, Text } = $.ui.resolve(e)
+    // Clickable only under the fullscreen layout: there ctrl+o keeps the summaries and a click reaches a line. The main
     // screen reports no clicks, and ctrl+o already shows every diff there. No hotkey, so no key of a neighbour is taken.
-    const button = isFullscreen && <Button key="diff" plain label={isRowOpen ? '▾ hide diff' : '▸ show diff'} onPress={() => update($, row, value => !value)} />
-    if (isRowOpen)
-      return (
-        <Box flexDirection="column">
-          {button}
-          {await next(e)}
-        </Box>
-      )
+    const toggle = (paths: readonly string[]) =>
+      update($, openedAtom, now => (areOpen(paths, now) ? now.filter(path => !paths.includes(path)) : [...new Set([...now, ...paths])]))
+    // Drawn before `next` gets a shell result without its diff. Claude Code before 2.1.295 refuses a clickable line, and a
+    // hook that throws leaves the last answer of `next` standing: after that call the diff would be gone with no line for
+    // it, before it the whole diff stays (measured, Claude Code 2.1.293).
+    const rows = drawRows({ Button, Text }, summary, settings.icon, isFullscreen ? { opened, toggle } : undefined)
+    const isShell = e.props.tool === 'Bash'
     // A shell command keeps its own output, drawn by the engine without the diff, or with the diff of only the files
     // that stay in full; the summary of the rest follows it.
     const shellOutput = summary.fullPaths ? withOnlyFiles(e.props.output, summary.fullPaths) : withoutEditDiff(e.props.output)
-    const drawn = e.props.tool === 'Bash' && (await next({ ...e, props: { ...e.props, output: shellOutput } }))
+    const drawn = isShell && (await next({ ...e, props: { ...e.props, output: shellOutput } }))
+    // The diffs of these files drawn by this mod, as long as they fit in what one drawing holds: the files that stay in
+    // full come first, then the opened ones from the top.
+    let room = MAX_DRAWN
+    const drawHere = (paths: readonly string[]) => {
+      const patches = patchesOf(e.props.output, paths, root, room)
+      if (!patches) return undefined
+      room -= lengthOf(patches)
+      return drawPatches({ Box, Text, Code }, patches)
+    }
+    // Past a mod beneath, the engine draws a result only as it came, all diffs or none, so the files that stay in full are
+    // drawn here, and the rest stays folded.
+    let leftOut: RenderElement | undefined
+    if (summary.fullPaths && drawn && !holdsEngine(drawn)) {
+      leftOut = drawHere(summary.fullPaths)
+      logLeftOut(leftOut ? 'this mod' : 'the engine')
+      if (!leftOut) return ENGINE
+    }
+    // What an opened line shows. A tool that changes one file has the engine's own drawing. A shell command has the diffs of
+    // the line's files, drawn here without the note the engine puts under each; what can't be drawn here the engine draws,
+    // alone, or as the whole result when a mod beneath leaves that out.
+    const diffOf = async (paths: readonly string[]) =>
+      isShell ? (drawHere(paths) ?? (await inFull({ ...e, props: { ...e.props, output: diffOnly(e.props.output, paths) } }))) : inFull()
+    const blocks: RenderElement[] = []
+    for (const row of rows) {
+      blocks.push(
+        <Box flexDirection="column">
+          {row.line}
+          {row.opened.length > 0 && (await diffOf(row.opened))}
+        </Box>,
+      )
+    }
     return (
       <Box flexDirection="column">
         {drawn}
-        {drawSummary({ Box, Text }, summary, settings.icon)}
-        {button}
+        {leftOut}
+        {blocks}
       </Box>
     )
   })

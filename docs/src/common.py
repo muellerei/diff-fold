@@ -3,7 +3,7 @@
 SMALL_DIFF_LINES = 5      # default of the smallDiffLines setting
 ICON = '🔶'               # default of the icon setting
 KEEP_FULL = []            # default of the keepFull setting, shown as "none" in the README
-TESTED_WITH = '2.1.314'   # the Claude Code the mod is tested with (README, Install; first entry of the CI matrix)
+OLDEST = '2.1.304'        # the oldest Claude Code the mod supports (README, Install; first entry of the CI matrix)
 
 HEAD = '''  <rect width="{W}" height="{H}" rx="10" fill="#0d1117"/>
   <rect width="{W}" height="34" rx="10" fill="#161b22"/><rect y="24" width="{W}" height="10" fill="#161b22"/>
